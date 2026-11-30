@@ -44,6 +44,12 @@ final class AppModel: ObservableObject {
         }
     }
     @Published var tfEnabled: Bool { didSet { pushTrueForce() } }
+    @Published var tfNative: Bool { didSet { pushTrueForce() } }
+    @Published var trueForceSDKReady = false { didSet { pushTrueForce() } }
+    /// Native TRUEFORCE replaces the simulated one: either Logitech's SDK or our telemetry stream.
+    var nativeTrueForceActive: Bool { tfNative && trueForceSDKReady }
+    @Published var downloadingSDK = false
+    @Published var sdkProgress = 0.0
     @Published var tfStrength: Double { didSet { pushTrueForce() } }
     @Published var tfEngine: Double { didSet { pushTrueForce() } }
     @Published var tfRoad: Double { didSet { pushTrueForce() } }
@@ -82,12 +88,13 @@ final class AppModel: ObservableObject {
         bridge = FFBBridge(hardwareEnabled: !preview)
         defaults = preview ? UserDefaults(suiteName: "crossover-ffb-preview-\(UUID().uuidString)")! : .standard
         defaults.register(defaults: ["strength": 80.0, "reverse": false, "motorSign": 0.0, "autoStart": true,
-                                     "showInMenuBar": true, "tfEnabled": true, "tfStrength": 60.0, "tfEngine": 50.0, "tfRoad": 60.0, "tfSlip": 60.0, "tfMotorSign": 0.0])
+                                     "showInMenuBar": true, "tfEnabled": true, "tfNative": false, "tfStrength": 60.0, "tfEngine": 50.0, "tfRoad": 60.0, "tfSlip": 60.0, "tfMotorSign": 0.0])
         strength = defaults.double(forKey: "strength")
         reverse = defaults.bool(forKey: "reverse")
         autoStart = defaults.bool(forKey: "autoStart")
         showInMenuBar = defaults.bool(forKey: "showInMenuBar")
         tfEnabled = defaults.bool(forKey: "tfEnabled")
+        tfNative = defaults.bool(forKey: "tfNative")
         tfStrength = defaults.double(forKey: "tfStrength")
         tfEngine = defaults.double(forKey: "tfEngine")
         tfRoad = defaults.double(forKey: "tfRoad")
@@ -98,6 +105,7 @@ final class AppModel: ObservableObject {
         installer = BridgeInstaller(payload: Self.bundledBridge(name: "dinput8") ?? Data(),
                                     payload32: Self.bundledBridge(name: "dinput8-x86") ?? Data(),
                                     trueForceShim: Self.bundledBridge(name: "cfb_trueforce_x64") ?? Data())
+        trueForceSDKReady = preview || installer.hasTrueForceSDK // previews never read the real install
 
         // Stop before timers, discovery, preference writes or any hardware startup.
         if preview { return }
@@ -161,10 +169,10 @@ final class AppModel: ObservableObject {
     func detectDirection() { guard !isPreview else { return }; bridge.requestCalibration() }
     private func pushTrueForce() {
         guard !isPreview else { return }
-        defaults.set(tfEnabled, forKey: "tfEnabled")
+        defaults.set(tfEnabled, forKey: "tfEnabled"); defaults.set(tfNative, forKey: "tfNative")
         defaults.set(tfStrength, forKey: "tfStrength"); defaults.set(tfEngine, forKey: "tfEngine")
         defaults.set(tfRoad, forKey: "tfRoad"); defaults.set(tfSlip, forKey: "tfSlip")
-        bridge.trueForce = .init(enabled: tfEnabled, strength: tfStrength / 100, engine: tfEngine / 100, road: tfRoad / 100, slip: tfSlip / 100)
+        bridge.trueForce = .init(enabled: tfEnabled && !nativeTrueForceActive, native: nativeTrueForceActive, strength: tfStrength / 100, engine: tfEngine / 100, road: tfRoad / 100, slip: tfSlip / 100)
     }
     private func calibrated(_ sign: Double?, viaTF: Bool) {
         guard let sign else { return }
@@ -351,6 +359,56 @@ final class AppModel: ObservableObject {
                 }
             }
         }
+    }
+
+    // MARK: native TRUEFORCE SDK
+
+    /// Fetches Logitech's TRUEFORCE package from Logitech's update server and imports the SDK.
+    func downloadTrueForceSDK() {
+        guard !downloadingSDK else { return }
+        downloadingSDK = true
+        sdkProgress = 0
+        if isPreview { // demo: the bar only, no network and nothing stored
+            Task { @MainActor in
+                for step in 1...40 { try? await Task.sleep(nanoseconds: 50_000_000); sdkProgress = Double(step) / 40 }
+                downloadingSDK = false
+            }
+            return
+        }
+        let installer = installer
+        Task.detached {
+            var failure: String?
+            do {
+                try await installer.downloadTrueForceSDK { fraction in
+                    DispatchQueue.main.async { MainActor.assumeIsolated { self.sdkProgress = max(self.sdkProgress, fraction) } }
+                }
+            } catch { failure = error.localizedDescription }
+            await MainActor.run { self.sdkImported(failure: failure, title: "Couldn't download Logitech's TRUEFORCE SDK") }
+        }
+    }
+
+    /// Imports a trueforce_sdk_x64.dll the user already has.
+    func chooseTrueForceSDK() {
+        guard !isPreview else { return }
+        let panel = NSOpenPanel()
+        panel.title = "Choose trueforce_sdk_x64.dll"
+        panel.message = "Logitech's 64-bit TRUEFORCE SDK, from C:\\Program Files\\Logi\\Trueforce\\<version> on a Windows PC with G HUB."
+        panel.allowedContentTypes = [.init(filenameExtension: "dll")!]
+        panel.canChooseDirectories = false
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        var failure: String?
+        do { try installer.importTrueForceSDK(from: url) } catch { failure = error.localizedDescription }
+        sdkImported(failure: failure, title: "Couldn't import the TRUEFORCE SDK")
+    }
+
+    private func sdkImported(failure: String?, title: String) {
+        downloadingSDK = false
+        trueForceSDKReady = installer.hasTrueForceSDK
+        if let failure { notice = Notice(title: title, message: failure); return }
+        rescan() // installed 64-bit games now show Update
+        notice = Notice(title: "Logitech's TRUEFORCE SDK is ready",
+                        message: "Click Update on each 64-bit game in the Library to add native TRUEFORCE, then restart the game.")
     }
 
     func revealInFinder(_ game: GameEntry) { NSWorkspace.shared.activateFileViewerSelecting([game.executable]) }

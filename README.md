@@ -157,14 +157,17 @@ rpm and throttle, suspension and road texture, kerb rumble, tyre-slip judder and
 TRUEFORCE SDK, such as Assetto Corsa Competizione, can drive real TRUEFORCE through Logitech's
 own SDK instead of the simulation:
 
-1. Copy `trueforce_sdk_x64.dll` from a Windows G HUB install
-   (`C:\Program Files\Logi\Trueforce\<version>`).
-2. Import it once:
-   `/Applications/crossover-ffb.app/Contents/MacOS/crossover-ffb trueforce-import <path to dll>`.
-3. In the Library, click **Install** (or **Update**) on the game.
+1. On the **TrueForce** page, click **Download from Logitech**. The app fetches Logitech's
+   small TRUEFORCE package (about 2 MB) from Logitech's own update server, the one G HUB uses,
+   and takes the SDK out of it. No G HUB, Windows or Wine needed. crossover-ffb doesn't include
+   or host Logitech's SDK, and Logitech's license terms apply. If you already have
+   `trueforce_sdk_x64.dll`, **Choose File…** imports it instead.
+2. In the Library, click **Update** (or **Install**) on the game.
 
-The previous SDK registration in the prefix is backed up and restored on uninstall. Tested in
-ACC under NotProton.
+Then turn on the **Logitech TRUEFORCE** switch on the same page (off by default while it's in
+beta). It replaces simulated TrueForce, whose settings are hidden while it's on; games without
+Logitech's SDK get normal force feedback. Turn it off to go back to simulated TrueForce. The previous SDK
+registration in the prefix is backed up and restored on uninstall. Tested in ACC under NotProton.
 
 <br clear="right">
 

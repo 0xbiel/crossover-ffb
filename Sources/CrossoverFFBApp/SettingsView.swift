@@ -481,10 +481,49 @@ struct TrueForcePage: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
         let s = model.status
-        Page(title: "TrueForce", subtitle: "High-frequency detail on top of force feedback for the Logitech G923, made from game telemetry.") {
+        let sdkActive = s.trueForce == "Logitech TRUEFORCE SDK active (game)."
+        Page(title: "TrueForce", subtitle: "High-frequency detail on top of force feedback for the Logitech G923.") {
+            Card(title: "Native TRUEFORCE", footer: "Downloaded from Logitech's update server, the same one G HUB uses; no G HUB needed. crossover-ffb doesn't include Logitech's SDK, and Logitech's license terms apply. After downloading, click Update on each 64-bit game in the Library.") {
+                Row(symbol: "bolt.horizontal.circle.fill", color: .purple, title: "Logitech TRUEFORCE",
+                    subtitle: sdkActive ? "Active: the game is using Logitech's SDK."
+                        : !model.trueForceSDKReady ? "Needs Logitech's SDK, below."
+                        : model.tfNative ? "Logitech's own TRUEFORCE in games that use it, such as ACC. Replaces simulated TrueForce; other games get normal force feedback."
+                        : "Off: simulated TrueForce from game telemetry instead.") {
+                    HStack(spacing: 8) {
+                        Tag(text: "Beta", color: .orange.opacity(0.9))
+                        Toggle("Native TRUEFORCE", isOn: $model.tfNative).toggleStyle(.switch).labelsHidden()
+                    }
+                }
+                Row(symbol: "arrow.down.circle.fill", color: .blue, title: "Logitech's TRUEFORCE SDK",
+                    subtitle: model.downloadingSDK ? "Downloading from Logitech…" : model.trueForceSDKReady ? "Ready" : "Not downloaded yet", divider: false) {
+                    if model.downloadingSDK {
+                        HStack(spacing: 10) {
+                            ZStack(alignment: .leading) { // drawn, so it shows on glass
+                                Capsule().fill(.white.opacity(0.12))
+                                Capsule().fill(Color.accentColor).frame(width: 180 * min(1, max(0, model.sdkProgress)))
+                            }
+                            .frame(width: 180, height: 6)
+                            .animation(.linear(duration: 0.1), value: model.sdkProgress)
+                            Text("\(Int((model.sdkProgress * 100).rounded()))%").font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                                .frame(width: 40, alignment: .trailing)
+                        }
+                    } else {
+                        HStack(spacing: 8) {
+                            Button("Choose File…") { model.chooseTrueForceSDK() }.glassButton()
+                            Button(model.trueForceSDKReady ? "Download Again" : "Download from Logitech") { model.downloadTrueForceSDK() }.glassButton()
+                        }
+                    }
+                }
+            }
+            if !model.nativeTrueForceActive { simulated(s, sdkActive: sdkActive) }
+        }
+    }
+
+    /// Simulated TrueForce and its settings; hidden while native TRUEFORCE replaces it.
+    @ViewBuilder private func simulated(_ s: FFBBridge.Status, sdkActive: Bool) -> some View {
             Card {
                 Row(symbol: "waveform", color: .purple, title: "Simulated TrueForce",
-                    subtitle: s.trueForce + (s.tfStreaming ? (s.telemetry ? " Receiving telemetry." : " No telemetry from this game.") : "")) {
+                    subtitle: (sdkActive ? "Paused while Logitech's SDK drives the wheel." : s.trueForce) + (s.tfStreaming ? (s.telemetry ? " Receiving telemetry." : " No telemetry from this game.") : "")) {
                     Toggle("TrueForce", isOn: $model.tfEnabled).toggleStyle(.switch).labelsHidden()
                 }
                 Row(symbol: "antenna.radiowaves.left.and.right", color: .indigo, title: "Telemetry",
@@ -504,7 +543,6 @@ struct TrueForcePage: View {
                     Button("Detect") { model.detectDirection() }.glassButton().disabled(!s.tfStreaming)
                 }
             }
-        }
     }
 }
 

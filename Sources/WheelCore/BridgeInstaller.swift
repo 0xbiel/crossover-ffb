@@ -76,6 +76,8 @@ public struct BridgeInstaller: Sendable {
         let registry = (try? String(contentsOf: registryURL(game), encoding: .utf8)).map(UserRegistry.init)
         let value = registry?.value(section: Self.sectionName(game), name: "dinput8")
         if present != patchedPayload(for: arch) || !(value?.lowercased().hasPrefix("native") ?? false) { return .outdated }
+        // An imported (or newer) TRUEFORCE SDK reaches a 64-bit game with an update.
+        if arch == .x64, hasTrueForceSDK, !trueForceInstalled(game) { return .outdated }
         return .installed
     }
 

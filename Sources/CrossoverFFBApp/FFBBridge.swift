@@ -43,7 +43,10 @@ final class FFBBridge: @unchecked Sendable {
         }
     }
     struct TrueForceSettings: Equatable, Sendable {
-        var enabled = true
+        var enabled = true // simulated, from telemetry
+        /// Logitech's own SDK in games that use it (beta). Off: the shim finds no wheel, so the
+        /// game falls back to normal force feedback and simulated TrueForce.
+        var native = true
         var strength = 0.6, engine = 0.5, road = 0.6, slip = 0.6
     }
     private static let supportedProducts = [0xc266, 0xc24f] // G923 PlayStation/PC, G29
@@ -268,9 +271,10 @@ final class FFBBridge: @unchecked Sendable {
     /// Carries the Logitech SDK's reports to the wheel. Returns true while the SDK owns the motor.
     private func relaySDK() -> Bool {
         guard let tunnel else { return false }
-        tunnel.heartbeat(present: tfDevice != nil && input.wheelModel == .g923)
-        let active = tunnel.shimActive().active
-        for report in tunnel.drain() {
+        let native = trueForce.native
+        tunnel.heartbeat(present: native && tfDevice != nil && input.wheelModel == .g923)
+        let active = native && tunnel.shimActive().active
+        for report in tunnel.drain() where native {
             switch report.collection {
             case .trueForce:
                 guard let tfDevice, report.bytes.count == TrueForceProtocol.length, report.bytes[0] == TrueForceProtocol.reportID else { continue }

@@ -65,7 +65,7 @@ setbuf(stdout, nil) // Readiness must be visible immediately, including redirect
 let args = Array(CommandLine.arguments.dropFirst())
 let command = args.first ?? "list"
 if command == "--help" || command == "help" {
-    print("crossover-ffb list | inspect | watch [seconds 1...300] | inventory | inventory-export <new-json> | sdk-plan <new-json> <sdk-path> <transport-path> | sdk-audit <sdk> <transport> <sdk-sha256> <transport-sha256>\nRead-only Logitech G923 PS (046d:c266). list enumerates all Logitech HID metadata. inspect lists G923 elements. watch waits for Enter in a terminal, then counts down 3 seconds. It opens only the joystick collection, non-exclusively; no output/feature reports. Axis names are HID usages, physical pedal mapping requires manual observation.")
+    print("crossover-ffb list | inspect | watch [seconds 1...300] | inventory | inventory-export <new-json> | sdk-plan <new-json> <sdk-path> <transport-path> | sdk-audit <sdk> <transport> <sdk-sha256> <transport-sha256> | trueforce-download | trueforce-import <dll>\ntrueforce-download fetches Logitech's TRUEFORCE SDK from Logitech's update server (no G HUB needed); trueforce-import takes a trueforce_sdk_x64.dll you already have.\nRead-only Logitech G923 PS (046d:c266). list enumerates all Logitech HID metadata. inspect lists G923 elements. watch waits for Enter in a terminal, then counts down 3 seconds. It opens only the joystick collection, non-exclusively; no output/feature reports. Axis names are HID usages, physical pedal mapping requires manual observation.")
     exit(0)
 }
 if command == "inventory-export", args.count == 2 {
@@ -135,6 +135,19 @@ if command == "trueforce-import", args.count == 2 {
     do { try devInstaller().importTrueForceSDK(from: URL(fileURLWithPath: args[1])) }
     catch { fputs("trueforce-import: \(error.localizedDescription)\n", stderr); exit(1) }
     print("Imported. Install (or Update) a 64-bit game to add native TRUEFORCE.")
+    exit(0)
+}
+if command == "trueforce-download" {
+    // Downloads Logitech's TRUEFORCE package from Logitech's update server and imports the SDK in it.
+    let done = DispatchSemaphore(value: 0)
+    Task.detached {
+        do { final class Step: @unchecked Sendable { var last = -1 }
+            let step = Step()
+            try await devInstaller().downloadTrueForceSDK { f in let p = Int(f * 10) * 10; if p > step.last { step.last = p; print("  \(p)%") } }; print("Imported Logitech's TRUEFORCE SDK \(TrueForceSDKSource.version). Install (or Update) a 64-bit game to add native TRUEFORCE.") }
+        catch { fputs("trueforce-download: \(error.localizedDescription)\n", stderr); exit(1) }
+        done.signal()
+    }
+    done.wait()
     exit(0)
 }
 if command == "games" {

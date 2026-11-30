@@ -34,12 +34,23 @@ public extension BridgeInstaller {
     }
 
     func importTrueForceSDK(from url: URL) throws {
-        let data = try wrap { try Data(contentsOf: url) }
+        try storeTrueForceSDK(try wrap { try Data(contentsOf: url) })
+    }
+
+    func storeTrueForceSDK(_ data: Data) throws {
         guard Self.isTrueForceSDK(data) else { throw SDKImportFailure.notSDK }
         try wrap {
             try FileManager.default.createDirectory(at: importedSDK.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Self.atomicWrite(data, to: importedSDK)
         }
+    }
+
+    /// Downloads Logitech's TRUEFORCE package from Logitech's update server and stores the SDK
+    /// from it (TrueForceSDKSource). Installed 64-bit games then show as needing an update.
+    /// `progress` gets 0…1 as bytes arrive, on a background queue.
+    func downloadTrueForceSDK(progress: @escaping @Sendable (Double) -> Void = { _ in }) async throws {
+        let depot = try await TrueForceSDKSource.download(progress: progress)
+        try storeTrueForceSDK(try TrueForceSDKSource.sdk(fromDepot: depot))
     }
 
     func trueForceFolder(_ game: GameEntry) -> URL { game.prefix.url.appendingPathComponent("drive_c").appendingPathComponent(Self.trueForceFolder) }

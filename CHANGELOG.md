@@ -4,14 +4,22 @@
 
 - **Native TRUEFORCE with Logitech's own SDK (beta, G923 PlayStation/PC).** Games that use
   Logitech's TRUEFORCE SDK, such as Assetto Corsa Competizione, can now drive real TRUEFORCE
-  through Logitech's signed `trueforce_sdk_x64.dll`. Copy it from a Windows G HUB install
-  (`C:\Program Files\Logi\Trueforce\<version>`) and import it once with
-  `/Applications/crossover-ffb.app/Contents/MacOS/crossover-ffb trueforce-import <dll>`.
-  Installing or updating a 64-bit game then registers the SDK in its prefix, with the previous
-  registration backed up and restored on uninstall. The dinput8 bridge attaches a small shim to
+  through Logitech's signed `trueforce_sdk_x64.dll`. Installing or updating a 64-bit game
+  registers the SDK in its prefix, with the previous registration backed up and restored on
+  uninstall. The dinput8 bridge attaches a small shim to
   the SDK when the game loads it, and the app carries the SDK's HID reports to the wheel. No Wine
   files are changed. Tested in ACC under NotProton. Update the bridge in each game from the
   Library to get it.
+- **Get Logitech's SDK without G HUB.** **Download from Logitech** on the TrueForce page fetches
+  Logitech's 2 MB TRUEFORCE package from Logitech's own update server and takes the SDK out of
+  it natively; no G HUB, Windows or Wine needed. The download is checked against the hash in
+  Logitech's signed build manifest. crossover-ffb doesn't include or host the SDK. **Choose
+  File…** imports a copy you already have, and `crossover-ffb trueforce-download` does the same
+  from Terminal. Installed 64-bit games show **Update** once the SDK is there.
+- **Choose native or simulated TrueForce.** The TrueForce page has a **Logitech TRUEFORCE**
+  switch, marked Beta and off by default. On, it replaces simulated TrueForce, whose settings are
+  hidden, and games without Logitech's SDK get normal force feedback. Off, games that use the SDK
+  find no TRUEFORCE wheel and get simulated TrueForce from telemetry, as before.
 - **Experimental G29 identity**: the new bridge, still a work in progress, presents a connected
   G29 to games as a G29 (product `c24f`) instead of a G923. It hasn't been tested on a G29 yet,
   so please report how it works ([#1](https://github.com/0xbiel/crossover-ffb/issues/1)). Games

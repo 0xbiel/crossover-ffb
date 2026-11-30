@@ -10,3 +10,6 @@ dist/
 # Local notes and logs that should never be published
 *.log
 /private/
+
+# Editor settings
+.vscode/

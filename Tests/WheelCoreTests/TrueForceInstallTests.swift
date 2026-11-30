@@ -90,5 +90,16 @@ final class TrueForceInstallTests: XCTestCase {
         try InstallerTests.pe32().write(to: win32.executable)
         try installer().install(win32)
         XCTAssertEqual(try system(win32), original)
+        XCTAssertEqual(try installer().status(win32), .installed) // 32-bit games never need the SDK
+    }
+
+    func testImportingTheSDKAsksInstalledGamesForAnUpdate() throws {
+        let game = try makeGame()
+        try installer(withSDK: false).install(game)
+        XCTAssertEqual(try installer(withSDK: false).status(game), .installed)
+        let withSDK = try installer()
+        XCTAssertEqual(withSDK.status(game), .outdated)
+        try withSDK.install(game)
+        XCTAssertEqual(withSDK.status(game), .installed)
     }
 }
