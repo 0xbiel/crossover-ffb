@@ -27,15 +27,24 @@ bridge/build/test-bridge
 "$llvm_bin/llvm-dlltool" -m i386 -k -d bridge/kernel32-x86.def -l bridge/build/kernel32-x86.lib
 "${link[@]}" /Brepro /dll /nodefaultlib /machine:x86 /entry:DllMain@12 /dynamicbase /nxcompat /out:bridge/build/dinput8-x86.dll /def:bridge/exports-x86.def bridge/build/observe-x86.obj bridge/build/kernel32-x86.lib
 "$llvm_bin/llvm-readobj" --file-headers --coff-imports --coff-exports bridge/build/dinput8-x86.dll > bridge/build/pe-inspection-x86.txt
-python3 - <<'PY'
-from pathlib import Path
-for path, arch in [('bridge/build/pe-inspection.txt', 'IMAGE_FILE_MACHINE_AMD64'),
-                   ('bridge/build/pe-inspection-x86.txt', 'IMAGE_FILE_MACHINE_I386')]:
-    s = Path(path).read_text()
-    assert arch in s, f'missing {arch} in {path}'
-    assert s.count('Import {') == 1 and 'Name: KERNEL32.dll' in s, f'unexpected imports in {path}'
-    for export in ['DirectInput8Create', 'DllCanUnloadNow', 'DllGetClassObject', 'DllRegisterServer', 'DllUnregisterServer']:
-        assert export in s, f'missing export {export} in {path}'
-print('PASS: x64 + x86 PE dinput8 bridges, KERNEL32-only imports')
-PY
-print "Built bridge/build/dinput8.dll and bridge/build/dinput8-x86.dll"
+# TRUEFORCE shim: the bridge loads it next to Logitech's SDK and calls cfb_attach_sdk.
+/usr/bin/clang -std=c11 -g -Wall -Wextra -Wno-unused-function -Wno-missing-field-initializers -fsanitize=address,undefined bridge/tests/test_trueforce.c -o bridge/build/test-trueforce
+bridge/build/test-trueforce
+"$llvm_bin/clang" --target=x86_64-pc-windows-msvc -std=c11 -O2 -ffreestanding -fno-builtin -fno-stack-protector -Wall -Wextra -Werror -c bridge/trueforce.c -o bridge/build/trueforce.obj
+"$llvm_bin/llvm-dlltool" -m i386:x86-64 -d bridge/trueforce-kernel32.def -l bridge/build/trueforce-kernel32.lib
+"${link[@]}" /Brepro /dll /nodefaultlib /machine:x64 /entry:DllMain /dynamicbase /nxcompat /out:bridge/build/cfb_trueforce_x64.dll bridge/build/trueforce.obj bridge/build/trueforce-kernel32.lib
+"$llvm_bin/llvm-readobj" --file-headers --coff-imports --coff-exports bridge/build/cfb_trueforce_x64.dll > bridge/build/pe-inspection-trueforce.txt
+
+# Every DLL: the right machine, KERNEL32 as the only import, and its required exports.
+check() { # <inspection> <machine> <exports...>
+    local file=$1 machine=$2; shift 2
+    grep -q "$machine" $file || { print -u2 "missing $machine in $file"; exit 1 }
+    (( $(grep -c 'Import {' $file) == 1 )) && grep -q 'Name: KERNEL32.dll' $file || { print -u2 "unexpected imports in $file"; exit 1 }
+    for export in "$@"; do grep -q "Name: $export\$" $file || { print -u2 "missing export $export in $file"; exit 1 }; done
+}
+bridge_exports=(DirectInput8Create DllCanUnloadNow DllGetClassObject DllRegisterServer DllUnregisterServer)
+check bridge/build/pe-inspection.txt IMAGE_FILE_MACHINE_AMD64 $bridge_exports
+check bridge/build/pe-inspection-x86.txt IMAGE_FILE_MACHINE_I386 $bridge_exports
+check bridge/build/pe-inspection-trueforce.txt IMAGE_FILE_MACHINE_AMD64 cfb_attach_sdk
+print "PASS: x64 + x86 dinput8 bridges and the TRUEFORCE shim, KERNEL32-only imports"
+print "Built bridge/build/dinput8.dll, dinput8-x86.dll and cfb_trueforce_x64.dll"

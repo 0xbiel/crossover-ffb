@@ -20,3 +20,5 @@ GetSystemDirectoryW@8
 LoadLibraryW@4
 GetProcAddress@8
 OpenFileMappingW@12
+GetModuleHandleW@4
+VirtualProtect@16

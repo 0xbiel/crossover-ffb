@@ -1,0 +1,23 @@
+LIBRARY KERNEL32.dll
+EXPORTS
+GetModuleFileNameW
+GetProcAddress
+VirtualProtect
+CreateEventW
+SetEvent
+ResetEvent
+CloseHandle
+CreateFileW
+WriteFile
+GetFileSizeEx
+SetLastError
+AcquireSRWLockExclusive
+ReleaseSRWLockExclusive
+CreateThread
+Sleep
+GetSystemTimeAsFileTime
+GetTickCount64
+CreateFileMappingW
+MapViewOfFile
+GetCurrentProcessId
+DisableThreadLibraryCalls

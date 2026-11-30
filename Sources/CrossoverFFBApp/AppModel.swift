@@ -96,7 +96,8 @@ final class AppModel: ObservableObject {
         motorDetected = defaults.double(forKey: "motorSign") != 0
         tfMotorDetected = defaults.double(forKey: "tfMotorSign") != 0
         installer = BridgeInstaller(payload: Self.bundledBridge(name: "dinput8") ?? Data(),
-                                    payload32: Self.bundledBridge(name: "dinput8-x86") ?? Data())
+                                    payload32: Self.bundledBridge(name: "dinput8-x86") ?? Data(),
+                                    trueForceShim: Self.bundledBridge(name: "cfb_trueforce_x64") ?? Data())
 
         // Stop before timers, discovery, preference writes or any hardware startup.
         if preview { return }

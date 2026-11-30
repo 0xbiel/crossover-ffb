@@ -21,6 +21,7 @@ cp -R "$binary_dir/crossover-ffb_CrossoverFFBApp.bundle" "$app_dir/Contents/Reso
 cp "$binary_dir/crossover-ffb" "$app_dir/Contents/MacOS/crossover-ffb"
 cp bridge/build/dinput8.dll "$app_dir/Contents/Resources/dinput8.dll"
 cp bridge/build/dinput8-x86.dll "$app_dir/Contents/Resources/dinput8-x86.dll"
+cp bridge/build/cfb_trueforce_x64.dll "$app_dir/Contents/Resources/cfb_trueforce_x64.dll"
 # App icon, generated from scripts/app-icon.swift.
 rm -rf .build/AppIcon.iconset
 swiftc -O scripts/app-icon.swift -o .build/app-icon

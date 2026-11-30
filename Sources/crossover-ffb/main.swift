@@ -125,26 +125,66 @@ if command == "bridge-probe" {
     } catch { fputs("bridge-probe: \(error)\n", stderr); exit(1) }
     exit(0)
 }
+/// The installer the app uses, with payloads from bridge/build (run from the repository root).
+func devInstaller() -> BridgeInstaller {
+    func payload(_ name: String) -> Data { (try? Data(contentsOf: URL(fileURLWithPath: "bridge/build/\(name).dll"))) ?? Data() }
+    return BridgeInstaller(payload: payload("dinput8"), payload32: payload("dinput8-x86"), trueForceShim: payload("cfb_trueforce_x64"))
+}
+if command == "trueforce-import", args.count == 2 {
+    // Checks and stores Logitech's trueforce_sdk_x64.dll; installs then add native TRUEFORCE.
+    do { try devInstaller().importTrueForceSDK(from: URL(fileURLWithPath: args[1])) }
+    catch { fputs("trueforce-import: \(error.localizedDescription)\n", stderr); exit(1) }
+    print("Imported. Install (or Update) a 64-bit game to add native TRUEFORCE.")
+    exit(0)
+}
 if command == "games" {
     // What the app's Games tab would show, without changing anything.
     let library = GameLibrary()
-    let installer = BridgeInstaller(payload: (try? Data(contentsOf: URL(fileURLWithPath: "bridge/build/dinput8.dll"))) ?? Data(),
-                                    payload32: (try? Data(contentsOf: URL(fileURLWithPath: "bridge/build/dinput8-x86.dll"))) ?? Data())
+    let installer = devInstaller()
     for game in library.discover() {
-        print("\(game.name) [\(game.source)] \(installer.status(game))\n  exe: \(game.executable.path)\n  prefix: \(game.prefix.url.path)")
+        print("\(game.name) [\(game.source)] \(installer.status(game))\(installer.trueForceInstalled(game) ? " + native TRUEFORCE" : "")\n  exe: \(game.executable.path)\n  prefix: \(game.prefix.url.path)")
     }
     print("Prefixes:"); for p in library.prefixes() { print("  \(p.label): \(p.url.path)") }
     exit(0)
 }
 if command == "install" || command == "uninstall", args.count == 2 {
     // Same installer as the app's Games tab; the argument matches a discovered game's name.
-    let installer = BridgeInstaller(payload: (try? Data(contentsOf: URL(fileURLWithPath: "bridge/build/dinput8.dll"))) ?? Data(),
-                                    payload32: (try? Data(contentsOf: URL(fileURLWithPath: "bridge/build/dinput8-x86.dll"))) ?? Data())
+    let installer = devInstaller()
     let matches = GameLibrary().discover().filter { $0.name.localizedCaseInsensitiveContains(args[1]) }
     guard matches.count == 1, let game = matches.first else { fputs("Need exactly one game matching \(args[1]); found \(matches.map(\.name))\n", stderr); exit(2) }
     do { try command == "install" ? installer.install(game) : installer.uninstall(game) }
     catch { fputs("\(game.name): \(error.localizedDescription)\n", stderr); exit(1) }
     print("\(game.name): \(installer.status(game))")
+    exit(0)
+}
+if command == "tunnel-capture", args.count <= 2 {
+    // Stands in for the app without touching the wheel: a synthetic connected G923 for the
+    // dinput8 bridge, the virtual wheel offered to the TRUEFORCE shim, and every report the
+    // Logitech SDK sends printed instead of written.
+    let seconds = args.count == 2 ? (Double(args[1]) ?? 30) : 30
+    let bridge: SharedBridge, tunnel: HIDTunnel
+    do { bridge = try SharedBridge(); tunnel = try HIDTunnel() }
+    catch { fputs("tunnel-capture: \(error)\n", stderr); exit(1) }
+    var wheel = BridgeInput()
+    wheel.connected = true
+    wheel.wheelModel = .g923
+    let start = Date()
+    var count = 0, wasActive = false
+    print("tunnel-capture: offering a virtual G923 for \(Int(seconds)) s; no hardware is opened")
+    while Date().timeIntervalSince(start) < seconds {
+        bridge.publish(wheel)
+        tunnel.heartbeat(present: true)
+        let shim = tunnel.shimActive()
+        if shim.active != wasActive { print(String(format: "%8.3f shim %@ (pid %u)", Date().timeIntervalSince(start), shim.active ? "open" : "closed", shim.pid)); wasActive = shim.active }
+        for report in tunnel.drain() {
+            count += 1
+            print(String(format: "%8.3f %@ %2d: %@", Date().timeIntervalSince(start), "\(report.collection)", report.bytes.count,
+                         report.bytes.map { String(format: "%02x", $0) }.joined(separator: " ")))
+        }
+        usleep(2000)
+    }
+    tunnel.heartbeat(present: false)
+    print("tunnel-capture: \(count) reports")
     exit(0)
 }
 if command == "trueforce-probe" {

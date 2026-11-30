@@ -135,6 +135,12 @@ final class FFBBridge: @unchecked Sendable {
     private var tfStreamer = TrueForceStreamer()
     private var tfLastPacket = 0.0, tfSampleDebt = 0.0, tfInactiveSince = 0.0
     private let synth = HapticSynth()
+    // Logitech's own TRUEFORCE SDK, inside the game behind the cfb_trueforce shim. While it is
+    // active it owns the motor and the app only carries its reports (bridge/hid_tunnel.h).
+    private var tunnel: HIDTunnel?
+    private var sdkOwnsMotor = false
+    private var sdkSequence: UInt8 = 0
+    private let tfInputBuffer = UnsafeMutablePointer<UInt8>.allocate(capacity: TrueForceProtocol.length)
 
     private func update(_ change: (inout Status) -> Void) { lock.withLock { change(&_status) } }
 
@@ -156,6 +162,8 @@ final class FFBBridge: @unchecked Sendable {
             lock.withLock { keepRunning = false }
             return
         }
+        tunnel = try? HIDTunnel()
+        defer { tunnel?.heartbeat(present: false); tunnel = nil }
         update { $0.running = true; $0.message = "Looking for the wheel…" }
         while lock.withLock({ keepRunning }) {
             let now = ProcessInfo.processInfo.systemUptime
@@ -246,7 +254,46 @@ final class FFBBridge: @unchecked Sendable {
             return
         }
         tfDevice = candidate
+        // The wheel's TRUEFORCE replies go back to the SDK through the tunnel.
+        IOHIDDeviceRegisterInputReportCallback(candidate, tfInputBuffer, TrueForceProtocol.length, { context, result, _, _, reportID, report, length in
+            guard let context, result == kIOReturnSuccess, length > 0 else { return }
+            let bytes = Array(UnsafeBufferPointer(start: report, count: length))
+            let withID = bytes.first == UInt8(truncatingIfNeeded: reportID) ? bytes : [UInt8(truncatingIfNeeded: reportID)] + bytes
+            Unmanaged<FFBBridge>.fromOpaque(context).takeUnretainedValue().tunnel?.deliver(HIDTunnel.Report(collection: .trueForce, bytes: withID))
+        }, Unmanaged.passUnretained(self).toOpaque())
+        IOHIDDeviceScheduleWithRunLoop(candidate, CFRunLoopGetCurrent(), CFRunLoopMode.defaultMode.rawValue)
         update { $0.trueForce = "TrueForce ready (starts with the game)." }
+    }
+
+    /// Carries the Logitech SDK's reports to the wheel. Returns true while the SDK owns the motor.
+    private func relaySDK() -> Bool {
+        guard let tunnel else { return false }
+        tunnel.heartbeat(present: tfDevice != nil && input.wheelModel == .g923)
+        let active = tunnel.shimActive().active
+        for report in tunnel.drain() {
+            switch report.collection {
+            case .trueForce:
+                guard let tfDevice, report.bytes.count == TrueForceProtocol.length, report.bytes[0] == TrueForceProtocol.reportID else { continue }
+                sdkSequence = report.bytes[5]
+                _ = sendTF(report.bytes, to: tfDevice)
+            case .joystick:
+                send(Array(report.bytes.dropFirst())) // Windows prefixes report ID 0
+            case .hidppShort, .hidppLong:
+                continue // not seen from the SDK; the app does not open HID++
+            }
+        }
+        if active && !sdkOwnsMotor {
+            sdkOwnsMotor = true
+            tfStreaming = false // hand over without a stop packet, which would end the SDK's stream
+            lastCode = []
+            update { $0.trueForce = "Logitech TRUEFORCE SDK active (game)." }
+        } else if !active && sdkOwnsMotor {
+            sdkOwnsMotor = false
+            // The game is gone or closed the wheel: end any torque it left on the stream.
+            if let tfDevice { _ = sendTF(TrueForceProtocol.stop(sequence: sdkSequence &+ 1), to: tfDevice) }
+            update { $0.trueForce = "TrueForce ready (starts with the game)." }
+        }
+        return sdkOwnsMotor
     }
 
     /// Two bring-up passes, then the stream owns the motor until `stopTrueForce`.
@@ -287,6 +334,13 @@ final class FFBBridge: @unchecked Sendable {
 
     private func closeWheel(message: String) {
         stopTrueForce()
+        if sdkOwnsMotor, let tfDevice { _ = sendTF(TrueForceProtocol.stop(sequence: sdkSequence &+ 1), to: tfDevice) }
+        sdkOwnsMotor = false
+        tunnel?.heartbeat(present: false)
+        if let tfDevice {
+            IOHIDDeviceRegisterInputReportCallback(tfDevice, tfInputBuffer, TrueForceProtocol.length, nil, nil)
+            IOHIDDeviceUnscheduleFromRunLoop(tfDevice, CFRunLoopGetCurrent(), CFRunLoopMode.defaultMode.rawValue)
+        }
         if let tfDevice { IOHIDDeviceClose(tfDevice, IOOptionBits(kIOHIDOptionsTypeNone)) }
         tfDevice = nil
         if let device {
@@ -364,7 +418,8 @@ final class FFBBridge: @unchecked Sendable {
             _calibrationRequest = false
             return (_strength, _reverse, _motorSign, _tfMotorSign, _tf, request)
         }
-        if calibrate { calibrateDirection(); return }
+        let sdkOwned = relaySDK()
+        if calibrate && !sdkOwned { calibrateDirection(); return }
 
         let state = shared.readForce() ?? BridgeForceState()
         let age = Int64(SharedBridge.nowMilliseconds()) - Int64(state.heartbeatMilliseconds)
@@ -381,7 +436,7 @@ final class FFBBridge: @unchecked Sendable {
         }
         // TrueForce follows the game session; a short grace period rides out heartbeat jitter.
         if gameActive { tfInactiveSince = now }
-        let wantTF = tf.enabled && tfDevice != nil && now - tfInactiveSince < 2
+        let wantTF = tf.enabled && tfDevice != nil && !sdkOwned && now - tfInactiveSince < 2
         if wantTF && !tfStreaming { _ = startTrueForce(now: ProcessInfo.processInfo.systemUptime) }
         if !wantTF && tfStreaming { stopTrueForce() }
 
@@ -406,7 +461,7 @@ final class FFBBridge: @unchecked Sendable {
                 self.tfDevice = nil
                 update { $0.trueForce = "TrueForce stream lost; using classic force feedback." }
             }
-        } else {
+        } else if !sdkOwned {
             let code = LogitechWheelCommand.constant(level * sign, length: outputLength)
             if code != lastCode || now - lastSend > 0.1 {
                 send(code)

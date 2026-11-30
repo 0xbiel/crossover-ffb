@@ -51,7 +51,7 @@ bridge must both be 0.3.0 for the G29 identity.
 
 | | Status |
 |---|---|
-| **Wheels** | Logitech **G923** (PlayStation/PC, `046d:c266`): tested. Logitech **G29** (`046d:c24f`): supported but untested on hardware; its own identity in games is experimental. TrueForce is G923 only. |
+| **Wheels** | Logitech **G923** (PlayStation/PC, `046d:c266`): tested, including native TRUEFORCE through Logitech's SDK (beta). Logitech **G29** (`046d:c24f`): supported but untested on hardware; its own identity in games is experimental. TrueForce is G923 only. |
 | **Not supported yet** | G923 for Xbox (`c26e`, `c26d`), RS50 (`c276`), G PRO (`c268`), and `c272`, which RS50 and G PRO share. Shown in the app, never driven. |
 | **macOS** | 13 Ventura or later on Apple Silicon. Liquid Glass on macOS 26 and later. |
 | **Runners** | Steam games through **NotProton**, **CrossOver** bottles (including Steam inside a bottle), any other Wine prefix via **Add Game** |
@@ -153,6 +153,19 @@ rpm and throttle, suspension and road texture, kerb rumble, tyre-slip judder and
 - Games without telemetry still get normal force feedback through the TrueForce stream.
 - If the wheel stops responding after a crash, unplug its power for a few seconds.
 
+**Native TRUEFORCE (beta, G923 PlayStation/PC, 64-bit games).** Games that use Logitech's
+TRUEFORCE SDK, such as Assetto Corsa Competizione, can drive real TRUEFORCE through Logitech's
+own SDK instead of the simulation:
+
+1. Copy `trueforce_sdk_x64.dll` from a Windows G HUB install
+   (`C:\Program Files\Logi\Trueforce\<version>`).
+2. Import it once:
+   `/Applications/crossover-ffb.app/Contents/MacOS/crossover-ffb trueforce-import <path to dll>`.
+3. In the Library, click **Install** (or **Update**) on the game.
+
+The previous SDK registration in the prefix is backed up and restored on uninstall. Tested in
+ACC under NotProton.
+
 <br clear="right">
 
 ## How it works
@@ -195,16 +208,13 @@ virtual wheel was offered and with which product GUID, how many physical wheels 
 and the result. A report's log now shows which wheel the game was offered, not only what it
 read.
 
-**Native SDK groundwork (disabled).** Real TrueForce comes from Logitech's own SDK DLL, the
-one G HUB ships, which needs a patched Wine to reach the wheel. The pieces on our side exist
-but are inactive:
-
-- When the SDK asks the virtual wheel for its device path, the bridge can return the real PS
-  G923's path. It refuses when there's no wheel or more than one, and never invents a path.
-- `--sdk-input-only` runs the app as a reader only. It never writes to the motor, so it can't
-  fight the SDK.
-- Checks for the SDK DLL and a launch plan writer exist. Nothing installs the SDK, patches
-  Wine, changes a bottle or launches a game.
+**Native TRUEFORCE (beta).** Games that use Logitech's TRUEFORCE SDK load Logitech's own
+signed `trueforce_sdk_x64.dll`. ACC only accepts a copy signed by Logitech, so the real DLL is
+registered in the game's prefix. When the game loads it, the dinput8 bridge attaches a small
+shim, `cfb_trueforce_x64.dll`, that redirects only the SDK's HID calls to virtual G923
+interfaces. The app carries those reports to the real wheel over IOKit through
+`/tmp/crossover-ffb-<uid>/hid-v1.bin`. While the SDK is active it is the only thing driving the
+motor, and the app stops the stream when the game goes away. No Wine files are changed.
 
 **Newer wheels (disabled).** Read-only profiles identify the G923 for Xbox, RS50 and G PRO, and
 treat `c272` as ambiguous because both RS50 and G PRO use it. Offline encoders cover the Xbox

@@ -94,11 +94,13 @@ IMPORT int STDCALL DisableThreadLibraryCalls(PTR);
 IMPORT void STDCALL AcquireSRWLockExclusive(UPTR *);
 IMPORT void STDCALL ReleaseSRWLockExclusive(UPTR *);
 static PTR module;
+static void watch_trueforce_sdk(void);
 int STDCALL DllMain(PTR h, U32 reason, PTR reserved) {
     (void)reserved;
     if (reason == 1) {
         module = h;
         DisableThreadLibraryCalls(h);
+        watch_trueforce_sdk(); /* the game links dinput8 directly, so this runs before its start-up checks */
     }
     return 1;
 }
@@ -161,6 +163,9 @@ void *memset(void *p, int value, UPTR n) {
         *q++ = (unsigned char)value;
     return p;
 }
+#endif
+#if !defined(CFB_TEST) && !defined(CFB_FAKEWIN)
+#include "trueforce_attach.h"
 #endif
 #include "shm.h"
 #include "virtual_abi.h"

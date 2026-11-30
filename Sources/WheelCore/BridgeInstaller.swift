@@ -33,11 +33,12 @@ public struct BridgeInstaller: Sendable {
 
     public var payload: Data   // the unpatched 64-bit DLL shipped with the app
     public var payload32: Data // the unpatched 32-bit DLL shipped with the app
+    public var trueForceShim: Data // the unpatched cfb_trueforce_x64.dll; empty disables native TRUEFORCE
     public var stateDirectory: URL
     public var uid: UInt32 = getuid()
     public var wineTemp = URL(fileURLWithPath: "/tmp")
-    public init(payload: Data, payload32: Data = Data(), stateDirectory: URL = BridgeInstaller.defaultStateDirectory) {
-        self.payload = payload; self.payload32 = payload32; self.stateDirectory = stateDirectory
+    public init(payload: Data, payload32: Data = Data(), trueForceShim: Data = Data(), stateDirectory: URL = BridgeInstaller.defaultStateDirectory) {
+        self.payload = payload; self.payload32 = payload32; self.trueForceShim = trueForceShim; self.stateDirectory = stateDirectory
     }
     public static var defaultStateDirectory: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/crossover-ffb")
@@ -122,6 +123,7 @@ public struct BridgeInstaller: Sendable {
         registry.set(section: Self.sectionName(game), name: "dinput8", value: Self.override)
         try ensureNotRunning(game)
         try wrap { try Self.atomicWrite(Data(registry.text.utf8), to: reg) }
+        if arch == .x64, hasTrueForceSDK { try installTrueForce(game, record: &record) }
         try saveRecord(record, for: game.id)
     }
 
@@ -149,6 +151,7 @@ public struct BridgeInstaller: Sendable {
             }
         }
         var records = loadRecords(); records[game.id] = nil
+        if let record { try uninstallTrueForce(game, record: record, others: Array(records.values)) }
         try writeRecords(records)
     }
 
@@ -189,7 +192,10 @@ public struct BridgeInstaller: Sendable {
         do { return try body() } catch let error as Failure { throw error } catch { throw Failure.io(error.localizedDescription) }
     }
 
-    struct Record: Codable { var executable: String; var prefix: String; var previousOverride: String?; var keptOriginalDLL = false }
+    struct Record: Codable {
+        var executable: String; var prefix: String; var previousOverride: String?; var keptOriginalDLL = false
+        var trueForce: Bool?; var previousSDKRegistration: String? // native TRUEFORCE, optional so older records decode
+    }
     var recordsURL: URL { stateDirectory.appendingPathComponent("installs.json") }
     func loadRecords() -> [String: Record] {
         (try? JSONDecoder().decode([String: Record].self, from: Data(contentsOf: recordsURL))) ?? [:]
@@ -202,12 +208,12 @@ public struct BridgeInstaller: Sendable {
         }
     }
     func saveRecord(_ record: Record, for id: String) throws { var r = loadRecords(); r[id] = record; try writeRecords(r) }
-    func saveRegistryBackup(_ text: String, game: GameEntry) throws {
+    func saveRegistryBackup(_ text: String, game: GameEntry, kind: String = "user") throws {
         let dir = stateDirectory.appendingPathComponent("registry-backups")
         let stamp = ISO8601DateFormatter().string(from: Date()).replacingOccurrences(of: ":", with: "")
         try wrap {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            try text.write(to: dir.appendingPathComponent("\(stamp)-\(game.executable.deletingPathExtension().lastPathComponent).user.reg"), atomically: true, encoding: .utf8)
+            try text.write(to: dir.appendingPathComponent("\(stamp)-\(game.executable.deletingPathExtension().lastPathComponent).\(kind).reg"), atomically: true, encoding: .utf8)
         }
     }
 }
@@ -229,7 +235,9 @@ public struct UserRegistry {
         while end < lines.count, Self.header(lines[end]) == nil { end += 1 }
         return (h, h + 1..<end)
     }
+    /// A value's name; "@" is the key's default value (`@="..."`).
     static func nameOf(_ line: String) -> String? {
+        if line.hasPrefix("@=") { return "@" }
         guard line.hasPrefix("\"") else { return nil }
         let rest = line.dropFirst()
         guard let q = rest.firstIndex(of: "\"") else { return nil }
@@ -239,14 +247,14 @@ public struct UserRegistry {
         guard let s = find(section) else { return nil }
         for i in s.body {
             let line = lines[i].trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
-            if Self.nameOf(line)?.lowercased() == name.lowercased(), let eq = line.range(of: "\"=\"") {
+            if Self.nameOf(line)?.lowercased() == name.lowercased(), let eq = line.range(of: name == "@" ? "@=\"" : "\"=\"") {
                 return String(line[eq.upperBound...].dropLast(line.hasSuffix("\"") ? 1 : 0))
             }
         }
         return nil
     }
     public mutating func set(section: String, name: String, value: String) {
-        let entry = "\"\(name)\"=\"\(value)\""
+        let entry = name == "@" ? "@=\"\(value)\"" : "\"\(name)\"=\"\(value)\""
         if let s = find(section) {
             if let i = s.body.first(where: { Self.nameOf(lines[$0])?.lowercased() == name.lowercased() }) { lines[i] = entry; return }
             var at = s.body.upperBound

@@ -2,6 +2,16 @@
 
 ## 0.3.0
 
+- **Native TRUEFORCE with Logitech's own SDK (beta, G923 PlayStation/PC).** Games that use
+  Logitech's TRUEFORCE SDK, such as Assetto Corsa Competizione, can now drive real TRUEFORCE
+  through Logitech's signed `trueforce_sdk_x64.dll`. Copy it from a Windows G HUB install
+  (`C:\Program Files\Logi\Trueforce\<version>`) and import it once with
+  `/Applications/crossover-ffb.app/Contents/MacOS/crossover-ffb trueforce-import <dll>`.
+  Installing or updating a 64-bit game then registers the SDK in its prefix, with the previous
+  registration backed up and restored on uninstall. The dinput8 bridge attaches a small shim to
+  the SDK when the game loads it, and the app carries the SDK's HID reports to the wheel. No Wine
+  files are changed. Tested in ACC under NotProton. Update the bridge in each game from the
+  Library to get it.
 - **Experimental G29 identity**: the new bridge, still a work in progress, presents a connected
   G29 to games as a G29 (product `c24f`) instead of a G923. It hasn't been tested on a G29 yet,
   so please report how it works ([#1](https://github.com/0xbiel/crossover-ffb/issues/1)). Games
@@ -19,7 +29,7 @@
   which made macOS draw legacy controls.
 - The bridge log (`crossover-ffb-observe.log`) now records which wheel each game was offered,
   tagged `cfb-bridge-v3`.
-- Groundwork for Logitech's native SDK and newer wheels, disabled and not hardware-tested.
+- Groundwork for newer wheels, disabled and not hardware-tested.
 - **32-bit bridge (`dinput8-x86.dll`)**: crossover-ffb now builds and installs a matching 32-bit
   bridge for 32-bit Windows games and launchers (auto-discovering Assetto Corsa's Content Manager
   when kept in its own folder inside the prefix), so 32-bit control wizards and 64-bit driving
